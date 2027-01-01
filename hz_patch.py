@@ -1,127 +1,155 @@
-import re, pathlib
-A = pathlib.Path('android/app'); M = A/'src/main'; J = M/'java/app/phonedive'
-def edit(p, old, new, count=1):
-    s = p.read_text()
-    assert old in s, f'{p.name}: {old!r} not found'
-    p.write_text(s.replace(old, new, count))
+import pathlib
 
-# colors follow the chosen theme
-hexpat = re.compile(r'0x[0-9A-Fa-f]{8}\.toInt\(\)')
-for p in J.glob('*.kt'):
-    s = p.read_text()
-    s = re.sub(r'const val (\w+) = (0x[0-9A-Fa-f]{8}\.toInt\(\))', r'val \1: Int get() = HzTheme.c(\2)', s)
-    s = re.sub(r'(?<!HzTheme\.c\()' + hexpat.pattern, lambda m: f'HzTheme.c({m[0]})', s)
-    p.write_text(s)
+A = pathlib.Path("app") if pathlib.Path("app").exists() else pathlib.Path("android/app")
+M = A / "src/main"
+J = M / "java/app/phonedive"
 
-(J/'Hz.kt').write_text('''package app.phonedive
 
-import android.animation.ObjectAnimator
-import android.animation.ValueAnimator
+def edit(path: pathlib.Path, old: str, new: str) -> None:
+    text = path.read_text()
+    if old not in text:
+        raise RuntimeError(f"{path}: expected text not found: {old!r}")
+    path.write_text(text.replace(old, new, 1))
+
+
+# Stage 1 identity: application ID, visible name, and launcher.
+gradle = A / "build.gradle.kts"
+edit(gradle, 'applicationId = "app.phonedive"', 'applicationId = "app.hz.assistant"')
+edit(gradle, 'versionCode = 10', 'versionCode = 101')
+edit(gradle, 'versionName = "1.0.8"', 'versionName = "1.0.8-hz1"')
+
+for strings in M.glob("res/values*/strings.xml"):
+    strings.write_text(strings.read_text().replace("PhoneDive", "HZ"))
+
+manifest = M / "AndroidManifest.xml"
+manifest_text = manifest.read_text()
+main_launcher = '''        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+'''
+splash_activity = '''        <activity android:name=".HzSplashActivity" android:exported="true"
+            android:theme="@style/Theme.PhoneDive">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+
+        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize"/>
+'''
+if main_launcher not in manifest_text:
+    raise RuntimeError("MainActivity launcher block not found")
+manifest.write_text(manifest_text.replace(main_launcher, splash_activity, 1))
+
+# Keep original notices and license in the distributable assets.
+assets = M / "assets"
+assets.mkdir(parents=True, exist_ok=True)
+license_source = pathlib.Path("../LICENSE")
+notice_source = pathlib.Path("../NOTICE.md")
+if license_source.exists():
+    (assets / "HZ-LICENSE").write_text(license_source.read_text())
+elif (assets / "PHONEDIVE-LICENSE").exists():
+    (assets / "HZ-LICENSE").write_text((assets / "PHONEDIVE-LICENSE").read_text())
+if notice_source.exists():
+    (assets / "HZ-NOTICE.md").write_text(notice_source.read_text())
+
+(J / "HzSplashActivity.kt").write_text('''package app.phonedive
+
 import android.app.Activity
-import android.content.ContentProvider
-import android.content.ContentValues
-import android.content.Context
+import android.content.Intent
 import android.graphics.Color
-import android.net.Uri
+import android.graphics.Typeface
 import android.os.Bundle
-import android.widget.Button
+import android.os.Handler
+import android.os.Looper
+import android.view.Gravity
+import android.view.animation.OvershootInterpolator
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 
-object HzTheme {
-    var app: Context? = null
-    val names = listOf("🟢 زمردي", "🌿 نعناعي", "🌊 سماوي", "🟣 بنفسجي")
-    private val hues = floatArrayOf(145f, 168f, -1f, 265f)
-    private val sp get() = app?.getSharedPreferences("hz", Context.MODE_PRIVATE)
-    var index: Int
-        get() = sp?.getInt("theme", 0) ?: 0
-        set(v) { sp?.edit()?.putInt("theme", v)?.apply() }
-
-    fun c(color: Int): Int {
-        val hue = hues[index]
-        val hsv = FloatArray(3)
-        Color.colorToHSV(color, hsv)
-        if (hue < 0 || hsv[0] !in 180f..250f) return color
-        hsv[0] = hue
-        return Color.HSVToColor(Color.alpha(color), hsv)
-    }
-
-    /** Reveals a reply a few characters at a time. */
-    fun type(view: TextView, text: String) {
-        ValueAnimator.ofInt(0, text.length).apply {
-            duration = (text.length * 12L).coerceAtMost(1500L)
-            addUpdateListener { view.text = text.substring(0, it.animatedValue as Int) }
-            start()
+class HzSplashActivity : Activity() {
+    override fun onCreate(saved: Bundle?) {
+        super.onCreate(saved)
+        val root = FrameLayout(this).apply {
+            setBackgroundColor(Color.parseColor("#18A765"))
+            isClickable = true
         }
-    }
-
-    fun robot(context: Context) = TextView(context).apply {
-        text = "🤖"
-        textSize = 26f
-        ObjectAnimator.ofFloat(this, "rotation", -12f, 12f).apply {
-            duration = 600
-            repeatCount = 5
-            repeatMode = ValueAnimator.REVERSE
-            start()
+        val mark = TextView(this).apply {
+            text = "HZ"
+            textSize = 56f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            alpha = 0f
+            scaleX = 0.72f
+            scaleY = 0.72f
         }
-    }
-}
-
-class HzInit : ContentProvider() {
-    override fun onCreate(): Boolean { HzTheme.app = context?.applicationContext; return true }
-    override fun query(u: Uri, p: Array<String>?, s: String?, a: Array<String>?, o: String?) = null
-    override fun getType(u: Uri): String? = null
-    override fun insert(u: Uri, v: ContentValues?): Uri? = null
-    override fun delete(u: Uri, s: String?, a: Array<String>?) = 0
-    override fun update(u: Uri, v: ContentValues?, s: String?, a: Array<String>?) = 0
-}
-
-class HzThemeActivity : Activity() {
-    override fun onCreate(state: Bundle?) {
-        super.onCreate(state)
-        val box = LinearLayout(this).apply {
+        val credit = TextView(this).apply {
+            text = "تطوير HZ"
+            textSize = 18f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            alpha = 0f
+        }
+        val brand = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(48, 160, 48, 48)
+            gravity = Gravity.CENTER
+            addView(mark)
+            addView(credit)
         }
-        box.addView(HzTheme.robot(this))
-        HzTheme.names.forEachIndexed { i, name ->
-            box.addView(Button(this).apply {
-                text = if (i == HzTheme.index) "$name ✓" else name
-                setOnClickListener { HzTheme.index = i; recreate() }
-            })
-        }
-        box.addView(TextView(this).apply { text = "أغلق HZ وافتحه لتطبيق الثيم. تطوير HZ" })
-        setContentView(box)
+        root.addView(brand, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            Gravity.CENTER
+        ))
+        setContentView(root)
+
+        mark.animate()
+            .alpha(1f).scaleX(1f).scaleY(1f).setDuration(520)
+            .setInterpolator(OvershootInterpolator()).start()
+        credit.animate().alpha(1f).setStartDelay(280).setDuration(420).start()
+
+        root.setOnClickListener { openMain() }
+        Handler(Looper.getMainLooper()).postDelayed({ openMain() }, 1500)
+    }
+
+    private fun openMain() {
+        if (isFinishing) return
+        startActivity(Intent(this, MainActivity::class.java))
+        finish()
     }
 }
 ''')
 
-o = J/'Overlay.kt'
-edit(o, 'box.addView(header)\n\n        // Scrollable', 'box.addView(header)\n        box.addView(HzTheme.robot(svc))\n\n        // Scrollable')
-edit(o, '                this.text = text\n                textSize = 16f', '                HzTheme.type(this, text)\n                textSize = 16f')
+# Green launcher icon for adaptive and legacy resources.
+drawable = M / "res/drawable"
+drawable.mkdir(parents=True, exist_ok=True)
+(drawable / "ic_launcher_background_hz.xml").write_text('''<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <gradient android:angle="270" android:startColor="#20C77A" android:centerColor="#18A765" android:endColor="#087A49" android:type="linear"/>
+</shape>
+''')
+(drawable / "ic_launcher_foreground_hz.xml").write_text('''<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFFF" android:pathData="M27,25h10v24h20V25h10v58H57V59H37v24H27z"/>
+    <path android:fillColor="#FFFFFF" android:pathData="M72,25h25v8L79,73h18v10H70v-8l18-40H72z"/>
+</vector>
+''')
 
-# faster replies, free default
-edit(J/'Prefs.kt', 'else "deepseek"', 'else "gemini_live"')
-edit(J/'Prefs.kt', 'int("pause_ms", 800)', 'int("pause_ms", 600)')
-edit(J/'OpenAIRealtime.kt', '"silence_duration_ms", 550', '"silence_duration_ms", 400')
-edit(J/'GeminiLive.kt', 'END_SENSITIVITY_LOW', 'END_SENSITIVITY_HIGH')
-edit(J/'OpenRouterCatalog.kt', '"deepseek/deepseek-v4.1-flash-1214"', '"openrouter/free"') if (J/'OpenRouterCatalog.kt').exists() else None
-s = (J/'Updates.kt').read_text()
-(J/'Updates.kt').write_text(s.replace('https://github.com/tamtom/phonedive/releases', 'http://127.0.0.1:9'))
+for icon in (M / "res/mipmap-anydpi-v26").glob("ic_launcher*.xml"):
+    icon.write_text('''<?xml version="1.0" encoding="utf-8"?>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@drawable/ic_launcher_background_hz"/>
+    <foreground android:drawable="@drawable/ic_launcher_foreground_hz"/>
+</adaptive-icon>
+''')
 
-# name, package, version
-g = A/'build.gradle.kts'
-edit(g, 'applicationId = "app.phonedive"', 'applicationId = "app.hz.assistant"')
-edit(g, 'versionCode = 10', 'versionCode = 100')
-for p in M.glob('res/values*/strings.xml'):
-    p.write_text(p.read_text().replace('PhoneDive', 'HZ'))
-
-edit(M/'AndroidManifest.xml', '</application>', '''    <provider android:name=".HzInit" android:authorities="app.hz.assistant.init" android:exported="false" />
-        <activity android:name=".HzThemeActivity" android:exported="true" android:label="ثيمات HZ">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity>
-    </application>''')
-print('HZ patch applied')
+print("HZ stage 1 identity patch applied")
