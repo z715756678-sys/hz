@@ -504,8 +504,8 @@ openrouter_source = J / "OpenRouter.kt"
 edit(openrouter_source, 'const val DEFAULT_MODEL = "deepseek/deepseek-v4.1-flash-1214"', 'const val DEFAULT_MODEL = "openrouter/free"')
 edit(
     openrouter_source,
-    '    val curated: List<OpenRouterModelInfo> = listOf(\n',
-    '    val curated: List<OpenRouterModelInfo> = listOf(\n'
+    '        OpenRouterModelInfo("deepseek/deepseek-v4.1-flash-1214", "DeepSeek V4.1 Flash", true, "", 0),\n',
+    '        OpenRouterModelInfo("deepseek/deepseek-v4.1-flash-1214", "DeepSeek V4.1 Flash", true, "", 0),\n'
     '        OpenRouterModelInfo("openrouter/free", "Free model router", true, "Free", 0),\n',
 )
 edit(
