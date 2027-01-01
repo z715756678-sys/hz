@@ -1,4 +1,4 @@
-name: Build HZ stage 1 APK
+name: Build HZ Android APK
 
 on:
   workflow_dispatch:
@@ -50,7 +50,7 @@ jobs:
             echo "::notice::SIGNING_KEYSTORE_BASE64 is not configured; building a verification APK with the Gradle debug key."
           fi
 
-      - name: Assemble release APK
+      - name: Assemble HZ APK
         env:
           SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
           SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
@@ -61,14 +61,14 @@ jobs:
 
       - name: Prepare HZ APK
         run: |
-          cp android/app/build/outputs/apk/release/app-release.apk HZ-stage1.apk
-          sha256sum HZ-stage1.apk > HZ-stage1.apk.sha256
-          ls -lh HZ-stage1.apk HZ-stage1.apk.sha256
+          cp android/app/build/outputs/apk/release/app-release.apk HZ.apk
+          sha256sum HZ.apk > HZ.apk.sha256
+          ls -lh HZ.apk HZ.apk.sha256
 
-      - name: Upload HZ stage 1 APK
+      - name: Upload HZ APK
         uses: actions/upload-artifact@v4
         with:
-          name: HZ-stage1-${{ github.run_number }}
+          name: HZ-Android-${{ github.run_number }}
           path: |
-            HZ-stage1.apk
-            HZ-stage1.apk.sha256
+            HZ.apk
+            HZ.apk.sha256
